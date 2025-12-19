@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chatbot</title>
+    <style>
+        :root{ --accent:#007bff; }
+        html,body{height:100%;}
+        body {
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, 'Helvetica Neue', Arial;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #f5f5f5;
+            /* responsive centered non-repeating background image - replace /static/bg-placeholder.jpg with your image */
+            background-image: url('/static/975294.jpg');
+            background-position: center;
+            background-repeat: no-repeat;
+            background-size: cover;
+        }
+
+        #chat-container {
+            width: 92%;
+            max-width: 900px;
+            height: 76vh;
+            border-radius: 12px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            background-color: rgba(255,255,255,0.95);
+            box-shadow: 0 6px 30px rgba(0,0,0,0.12);
+        }
+
+        #message-container {
+            flex-grow: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.02));
+        }
+
+        .message {
+            padding: 10px 14px;
+            border-radius: 18px;
+            max-width: 78%;
+            word-wrap: break-word;
+            line-height: 1.35;
+            box-shadow: 0 1px 0 rgba(0,0,0,0.03) inset;
+        }
+
+        .user-message {
+            background-color: var(--accent);
+            color: white;
+            align-self: flex-end;
+            border-bottom-right-radius: 4px;
+        }
+
+        .bot-message {
+            background-color: #eef0f4;
+            color: #0b1220;
+            align-self: flex-start;
+            border-bottom-left-radius: 4px;
+        }
+
+        #input-container {
+            display: flex;
+            padding: 16px;
+            border-top: 1px solid #e6e8eb;
+            background: linear-gradient(180deg,#ffffff,#fbfbfd);
+        }
+
+        #controls {
+            display:flex;
+            gap:8px;
+            align-items:center;
+        }
+
+        #message-input {
+            flex-grow: 1;
+            border: 1px solid #e0e3e8;
+            border-radius: 20px;
+            padding: 12px 16px;
+            font-size: 15px;
+            margin-right: 10px;
+            outline: none;
+        }
+
+        #send-button {
+            border: none;
+            background-color: var(--accent);
+            color: white;
+            border-radius: 20px;
+            padding: 10px 18px;
+            font-size: 15px;
+            cursor: pointer;
+        }
+
+        /* Loading overlay */
+        #loading-overlay{
+            position: absolute;
+            inset: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255,255,255,0.6);
+            z-index: 30;
+        }
+
+        .spinner{
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            border: 6px solid rgba(0,0,0,0.08);
+            border-top-color: var(--accent);
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin{to{transform:rotate(360deg)}}
+
+        /* Bot typing dots inside a bot message */
+        .typing-dots{
+            display:inline-flex;
+            gap:6px;
+            align-items:center;
+            padding:4px 8px;
+        }
+        .typing-dots span{
+            width:8px;height:8px;border-radius:50%;background:#9aa6b2;opacity:0.3;
+            animation: blink 1s infinite;
+        }
+        .typing-dots span:nth-child(2){animation-delay:0.15s}
+        .typing-dots span:nth-child(3){animation-delay:0.3s}
+        @keyframes blink{50%{opacity:1}}
+
+        /* Bot talking animation on message arrival */
+        .bot-talk{ animation: talk 550ms ease; }
+        @keyframes talk{
+            0%{transform:translateY(0);opacity:0.0}
+            60%{transform:translateY(-6px);opacity:1}
+            100%{transform:translateY(0);opacity:1}
+        }
+
+        /* responsiveness */
+        @media (max-width:600px){
+            #chat-container{height:86vh;border-radius:10px}
+            .message{max-width:86%}
+        }
+    </style>
+</head>
+<body>
+
+    <div id="chat-container">
+        <div id="message-container">
+            <div class="message bot-message">
+                Hello! How can I help you today?
+            </div>
+        </div>
+        <div id="input-container">
+            <div id="controls" style="flex:1;">
+                <input type="text" id="message-input" placeholder="Type your message here...">
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <button id="back-button" title="Undo last exchange">Back</button>
+                <button id="send-button">Send</button>
+            </div>
+        </div>
+        <div id="loading-overlay">
+            <div class="spinner" aria-hidden="true"></div>
+        </div>
+    </div>
+
+    <script>
+        const sendButton = document.getElementById('send-button');
+        const messageInput = document.getElementById('message-input');
+        const messageContainer = document.getElementById('message-container');
+        const loadingOverlay = document.getElementById('loading-overlay');
+
+        sendButton.addEventListener('click', sendMessage);
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        function showLoading(show){
+            loadingOverlay.style.display = show ? 'flex' : 'none';
+        }
+
+        function scrollToBottom(){
+            messageContainer.scrollTop = messageContainer.scrollHeight;
+        }
+
+        async function sendMessage(){
+            const messageText = messageInput.value.trim();
+            if (messageText === '') return;
+
+            // Display user message
+            const userMessageElement = document.createElement('div');
+            userMessageElement.classList.add('message', 'user-message');
+            userMessageElement.textContent = messageText;
+            messageContainer.appendChild(userMessageElement);
+            scrollToBottom();
+            messageInput.value = '';
+
+                // Show loading overlay and bot typing bubble
+                showLoading(true);
+                const typingElem = document.createElement('div');
+                typingElem.classList.add('message','bot-message');
+                typingElem.setAttribute('aria-live','polite');
+                typingElem.innerHTML = '<span class="typing-dots"><span></span><span></span><span></span></span>';
+                messageContainer.appendChild(typingElem);
+                scrollToBottom();
+
+            try{
+                const res = await fetch('/api/message', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: messageText })
+                });
+                const data = await res.json();
+                if (!res.ok){
+                    throw new Error(data.error || 'Server error');
+                }
+                typingElem.textContent = data.reply || 'No reply';
+                // add a little talk animation when reply arrives
+                typingElem.classList.add('bot-talk');
+            }catch(err){
+                typingElem.textContent = 'Error: ' + (err.message || err);
+            }finally{
+                showLoading(false);
+                scrollToBottom();
+            }
+        }
+
+        async function loadHistory(){
+            try{
+                const res = await fetch('/api/history');
+                if (!res.ok) return;
+                const data = await res.json();
+                messageContainer.innerHTML = '';
+                const msgs = data.messages || [];
+                for(const m of msgs){
+                    const el = document.createElement('div');
+                    el.classList.add('message', m.role === 'user' ? 'user-message' : 'bot-message');
+                    el.textContent = m.content;
+                    messageContainer.appendChild(el);
+                }
+                // if empty show greeting
+                if(msgs.length === 0){
+                    const greet = document.createElement('div');
+                    greet.classList.add('message','bot-message');
+                    greet.textContent = 'Hello! How can I help you today?';
+                    messageContainer.appendChild(greet);
+                }
+                scrollToBottom();
+            }catch(e){
+                console.warn('Failed loading history', e);
+            }
+        }
+
+        async function undoLast(){
+            try{
+                const res = await fetch('/api/undo', { method: 'POST' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Unable to undo');
+                // reload history to reflect server state
+                await loadHistory();
+            }catch(e){
+                // show a small error bot message
+                const errEl = document.createElement('div');
+                errEl.classList.add('message','bot-message');
+                errEl.textContent = 'Undo failed: ' + (e.message||e);
+                messageContainer.appendChild(errEl);
+                scrollToBottom();
+            }
+        }
+
+        document.getElementById('back-button').addEventListener('click', function(){
+            undoLast();
+        });
+
+        // load persistent history on start
+        loadHistory();
+    </script>
+
+</body>
+</html>
